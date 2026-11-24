@@ -105,6 +105,143 @@ export interface ModelStatusResponse {
     generated_at: string
 }
 
+// ---------- Visuals Types ----------
+
+export interface VisualsOverview {
+    machine_id: string
+    total_observations: number
+    active_sensors: number
+    best_model: string
+    roc_auc: number
+    accuracy_pct: number
+    rul_hours: number
+    total_models_trained: number
+}
+
+export interface ModelBenchmarkItem {
+    name: string
+    roc_auc: number
+    accuracy: number
+    f1_score: number
+    avg_precision: number
+    precision: number
+    recall: number
+    threshold: number
+    is_best: boolean
+}
+
+export interface FeatureImportance {
+    feature: string
+    importance: number
+    category: string
+}
+
+export interface ModelBenchmarksResponse {
+    models: ModelBenchmarkItem[]
+    best_model_name: string
+    best_model_threshold: number
+    test_metrics: Record<string, number>
+    feature_importances: FeatureImportance[]
+}
+
+export interface TelemetryPoint {
+    timestamp: string
+    time: string
+    z_load: number | null
+    x_load: number | null
+    feedrate: number | null
+    spindle_speed: number | null
+    spindle_load: number | null
+}
+
+export interface SensorMeta {
+    id: string
+    key: keyof TelemetryPoint
+    name: string
+    unit: string
+    color: string
+    min: number
+    max: number
+}
+
+export interface TelemetrySeriesResponse {
+    series: TelemetryPoint[]
+    sensors: SensorMeta[]
+}
+
+export interface FailureModeItem {
+    mode: string
+    key: string
+    count: number
+    color: string
+    description: string
+}
+
+export interface MachineTypeBreakdown {
+    type: string
+    label: string
+    total: number
+    failures: number
+    normal: number
+    failure_rate: number
+}
+
+export interface SensorComparisonItem {
+    parameter: string
+    normal: number
+    failed: number
+    unit: string
+}
+
+export interface FailureModesResponse {
+    total_machines: number
+    total_failures: number
+    failure_rate_pct: number
+    failure_modes: FailureModeItem[]
+    type_breakdown: MachineTypeBreakdown[]
+    sensor_comparison: SensorComparisonItem[]
+}
+
+export interface ScatterPoint {
+    speed: number
+    torque: number
+    tool_wear: number
+    failed: 0 | 1
+    status: 'Failure' | 'Normal'
+    type: string
+    air_temp: number
+    proc_temp: number
+}
+
+export interface ScatterSampleResponse {
+    points: ScatterPoint[]
+}
+
+export interface SurvivalPoint {
+    hours: number
+    survival_prob: number
+    failure_prob: number
+    hazard_rate: number
+}
+
+export interface HorizonItem {
+    horizon: string
+    hours: number
+    probability: number
+    risk_level: string
+    color: string
+}
+
+export interface SurvivalCurveResponse {
+    current_rul_hours: number
+    operating_age_hours: number
+    curve: SurvivalPoint[]
+    horizons: HorizonItem[]
+    distribution: string
+    shape_parameter: number
+    scale_parameter: number
+}
+
 // ---------- Fetchers ----------
 
 export const fetchLive = () => get<LiveResponse>('/api/machine/live')
@@ -114,3 +251,12 @@ export const fetchRUL = () => get<RULResponse>('/api/predictions/rul')
 export const fetchRecommendations = () => get<RecommendationsResponse>('/api/maintenance/recommendations')
 export const fetchModelStatus = () => get<ModelStatusResponse>('/api/model/status')
 export const fetchHealth = () => get<{ ok: boolean }>('/health')
+
+// Visuals fetchers
+export const fetchVisualsOverview = () => get<VisualsOverview>('/api/visuals/overview')
+export const fetchModelBenchmarks = () => get<ModelBenchmarksResponse>('/api/visuals/model-benchmarks')
+export const fetchTelemetrySeries = () => get<TelemetrySeriesResponse>('/api/visuals/telemetry-series')
+export const fetchFailureModes = () => get<FailureModesResponse>('/api/visuals/failure-modes')
+export const fetchScatterSample = () => get<ScatterSampleResponse>('/api/visuals/scatter-sample')
+export const fetchSurvivalCurve = () => get<SurvivalCurveResponse>('/api/visuals/survival-curve')
+

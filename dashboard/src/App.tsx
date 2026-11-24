@@ -7,6 +7,7 @@ import RULPanel from './components/RULPanel'
 import RecommendationsPanel from './components/RecommendationsPanel'
 import ModelStatusPanel from './components/ModelStatusPanel'
 import CsvPredictPage from './components/CsvPredictPage'
+import VisualsPage from './components/VisualsPage'
 import {
     fetchHealth,
     fetchLive,
@@ -27,7 +28,7 @@ import type {
 
 const POLL_MS = 3000
 
-type Tab = 'dashboard' | 'csv-predict'
+type Tab = 'dashboard' | 'visuals' | 'csv-predict'
 
 export default function App() {
     const [activeTab, setActiveTab] = useState<Tab>('dashboard')
@@ -98,6 +99,12 @@ export default function App() {
                     📊 Live Dashboard
                 </button>
                 <button
+                    className={`tab-btn ${activeTab === 'visuals' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('visuals')}
+                >
+                    📈 Visuals & Analytics
+                </button>
+                <button
                     className={`tab-btn ${activeTab === 'csv-predict' ? 'active' : ''}`}
                     onClick={() => setActiveTab('csv-predict')}
                 >
@@ -120,6 +127,12 @@ export default function App() {
 
                     {/* Row 4: Model status — full width */}
                     <ModelStatusPanel data={model} loading={loading} error={modelErr} />
+                </main>
+            )}
+
+            {activeTab === 'visuals' && (
+                <main className="visuals-main">
+                    <VisualsPage />
                 </main>
             )}
 
