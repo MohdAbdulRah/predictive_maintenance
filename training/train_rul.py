@@ -60,7 +60,7 @@ def run(device=None, backend="rsf", cfg=None, session=None):
         estimator.save(path)
 
         res = {"status": "trained", "n_lives": n_lives, "n_events": int(df["event"].sum()),
-               "backend": backend, "artifact_path": str(path)}
+               "backend": estimator.backend, "artifact_path": str(path)}
         record_status(session, "rul", "trained", str(path), res)
         return res
     finally:

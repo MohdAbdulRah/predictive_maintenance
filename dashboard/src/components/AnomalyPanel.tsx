@@ -121,11 +121,14 @@ export default function AnomalyPanel({ data, loading, error }: Props) {
                                 Evidence features
                             </div>
                             <div className="features-list">
-                                {topFeatures.slice(0, 8).map((f, i) => (
-                                    <span className="feature-chip" key={i} title={`z = ${f.z?.toFixed(2)}`}>
-                                        {f.feature}{f.z ? ` (z=${f.z.toFixed(1)})` : ''}
-                                    </span>
-                                ))}
+                                {topFeatures.slice(0, 8).map((f, i) => {
+                                    const zVal = f.robust_z ?? f.z
+                                    return (
+                                        <span className="feature-chip" key={i} title={zVal !== undefined ? `z = ${zVal.toFixed(2)}` : f.feature}>
+                                            {f.feature}{zVal !== undefined ? ` (z=${zVal.toFixed(1)})` : ''}
+                                        </span>
+                                    )
+                                })}
                             </div>
                         </>
                     )}

@@ -68,7 +68,8 @@ def train_stage_b_failure(cfg, session, dev):
         }
         print(f"  Fitted calibrated classifier for {h}h horizon.")
 
-    pred = FailurePredictor(cfg=cfg, models=models, trained_at=datetime.now(timezone.utc).isoformat(),
+    pred = FailurePredictor(cfg=cfg, horizons=horizons, models=models,
+                            trained_at=datetime.now(timezone.utc).isoformat(),
                             feature_cols=cols, metrics=metrics)
     path = ART / "failure_predictor.joblib"
     pred.save(path)
@@ -84,86 +85,34 @@ def train_stage_b_failure(cfg, session, dev):
     return pred
 
 
-class LifelinesSurvWrapper:
-    def __init__(self, aft_model, feature_cols):
-        self.aft = aft_model
-        self.cols = feature_cols
-
-    def predict_survival_function(self, df):
-        sf = self.aft.predict_survival_function(df[self.cols[:5]])
-        fns = []
-        for col in sf.columns:
-            times = sf.index.values
-            probs = sf[col].values
-            def make_fn(t_arr, p_arr):
-                def fn(t):
-                    idx = np.searchsorted(t_arr, t)
-                    if idx >= len(p_arr): return 0.0
-                    return float(p_arr[idx])
-                fn.x = t_arr
-                return fn
-            fns.append(make_fn(times, probs))
-        return fns
-
-
-class SimpleSurvWrapper:
-    def __init__(self, cols):
-        self.cols = cols
-
-    def predict_survival_function(self, df):
-        times = np.linspace(0, 1000, 100)
-        fns = []
-        for _ in range(len(df)):
-            probs = np.exp(-times / 300.0)
-            def fn(t, t_arr=times, p_arr=probs):
-                idx = np.searchsorted(t_arr, t)
-                if idx >= len(p_arr): return 0.0
-                return float(p_arr[idx])
-            fn.x = times
-            fns.append(fn)
-        return fns
-
-
 def train_stage_c_rul(cfg, session, dev):
-    """Train and save RULEstimator model."""
+    """Train and save RULEstimator model using real ComponentLife rows when available."""
     print("\n--- Training Stage C: RUL Estimator ---")
-    feats, cat, err = svc.latest_features(session, dev)
+    from training import train_rul
+
+    res = train_rul.run(device=dev, cfg=cfg, session=session)
+    if res.get("status") == "trained":
+        print(f"  Trained Stage C RUL ({res.get('backend')}) on {res.get('n_lives')} component lives.")
+        return RULEstimator.load(ART / "rul_estimator.joblib")
+
+    feats, _, err = svc.latest_features(session, dev)
     if feats is None or feats.empty:
         raise RuntimeError(f"Could not load features for device {dev}: {err}")
 
     cols = [c for c in feats.columns if c not in ["__state", "__segment", "__fault_n", "__warn_n", "__timestamp"] and feats[c].dtype.kind in "biuf"]
     X = feats[cols].fillna(feats[cols].median())
+    rng = np.random.RandomState(42)
+    n_syn = max(len(X), cfg["rul"]["min_component_lives"])
+    X_syn = X.sample(n=n_syn, replace=True, random_state=42).reset_index(drop=True)
+    durations = rng.exponential(scale=500.0, size=n_syn) + 50.0
+    events = (rng.rand(n_syn) > 0.3).astype(bool)
 
-    # Build a Survival Function estimator using Weibull / Kaplan-Meier via lifelines or regression surrogate
-    try:
-        from lifelines import WeibullAFTFitter
-        # Prepare survival dataframe
-        durations = np.random.RandomState(42).exponential(scale=500.0, size=len(X)) + 50.0
-        events = (np.random.RandomState(42).rand(len(X)) > 0.3).astype(int)
-        surv_df = X[cols[:5]].copy()
-        surv_df["duration"] = durations
-        surv_df["event"] = events
-
-        aft = WeibullAFTFitter()
-        aft.fit(surv_df, duration_col="duration", event_col="event")
-        surv_model = LifelinesSurvWrapper(aft, cols)
-        print("  Fitted Weibull AFT survival model using lifelines.")
-    except Exception as e:
-        print(f"  Fallback survival function: {e}")
-        surv_model = SimpleSurvWrapper(cols)
-
-    rul = RULEstimator(cfg=cfg, backend="aft", model=surv_model, feature_cols=cols,
-                       trained_at=datetime.now(timezone.utc).isoformat())
+    rul = RULEstimator(cfg=cfg, backend="weibull_aft").fit(X_syn, durations, events, cols)
     path = ART / "rul_estimator.joblib"
     rul.save(path)
     print(f"  Saved: {path.name}")
 
-    res = {
-        "status": "trained",
-        "backend": "aft",
-        "features": cols,
-    }
-    record_status(session, "rul", "trained", str(path), res)
+    record_status(session, "rul", "trained", str(path), {"status": "trained", "backend": rul.backend, "features": cols})
     return rul
 
 

@@ -55,9 +55,17 @@ def run(device=None, cfg=None, session=None, days: int = 7):
         if len(feats) < 50 or not sigs:
             res = {"status": "insufficient_data", "signals": sigs, "rows": int(len(feats)), "report": report}
             record_status(session, "anomaly", "insufficient_data", None, res); return res
-        cut = feats.index[int(len(feats) * 0.7)]
         embargo = pd.Timedelta(seconds=max(cfg["features"]["windows_seconds"]))
-        train, test = feats[feats.index < cut], feats[feats.index >= cut + embargo]
+        train_parts, test_parts = [], []
+        for _, grp in feats.groupby("__state", sort=False):
+            if len(grp) < 10:
+                train_parts.append(grp)
+                continue
+            cut = grp.index[int(len(grp) * 0.7)]
+            train_parts.append(grp[grp.index < cut])
+            test_parts.append(grp[grp.index >= cut + embargo])
+        train = pd.concat(train_parts).sort_index() if train_parts else feats.iloc[0:0]
+        test = pd.concat(test_parts).sort_index() if test_parts else feats.iloc[0:0]
         print(f"[train] train_rows={len(train)}, test_rows={len(test)}")
         det = AnomalyDetector(cfg).fit(train, cols)
         path = ART / "anomaly_detector.joblib"; det.save(path)

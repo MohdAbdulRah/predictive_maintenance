@@ -103,7 +103,9 @@ class FailurePredictor:
         return self
 
     def predict(self, X: pd.DataFrame) -> pd.DataFrame:
-        raw = {h: self.models[h].predict_proba(X[self.feature_cols])[:, 1] for h in self.horizons}
+        horizons = self.horizons or sorted(self.models.keys())
+        X_aligned = X.reindex(columns=self.feature_cols).astype(float)
+        raw = {h: self.models[h].predict_proba(X_aligned)[:, 1] for h in horizons}
         out = pd.DataFrame(raw, index=X.index)
         arr = np.maximum.accumulate(out[sorted(out.columns)].to_numpy(), axis=1)   # logical consistency
         out = pd.DataFrame(arr, index=X.index, columns=[f"p_{h}h" for h in sorted(raw)])

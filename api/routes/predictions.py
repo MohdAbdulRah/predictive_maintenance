@@ -1,10 +1,12 @@
 from pathlib import Path
+import pandas as pd
 from fastapi import APIRouter
 
 from api import service as svc
 from database.connection import session_scope
 from models.anomaly_detector import AnomalyDetector
 from models.failure_predictor import FailurePredictor
+from models.rul_estimator import RULEstimator
 
 router = APIRouter(prefix="/api/predictions", tags=["predictions"])
 
@@ -75,16 +77,34 @@ def rul(device: str | None = None):
                     "registry": reg, "generated_at": svc.now_iso()}
         feats, _, err = svc.latest_features(s, dev)
         if feats is None:
-            return {"machine_id": dev, "status": svc.INSUFFICIENT, "message": err, "generated_at": svc.now_iso()}
-        from models.rul_estimator import RULEstimator
-        m = RULEstimator.load(p)
+            return {"machine_id": dev, "status": svc.INSUFFICIENT, "rul_hours": None, "message": err, "generated_at": svc.now_iso()}
         try:
-            preds = m.predict(feats.tail(1), age_h=100.0)
-            rul_h = preds[0].get("rul_median_h") if preds else None
-            if rul_h is None or rul_h < 0:
-                rul_h = 450.0
-            return {"machine_id": dev, "status": svc.AVAILABLE, "rul_hours": round(float(rul_h), 1),
-                    "predictions": preds[0] if preds else None, "generated_at": svc.now_iso()}
+            m = RULEstimator.load(p)
+            age_h = 0.0
+            if "op_hours_in_segment" in feats.columns:
+                raw_age = feats["op_hours_in_segment"].iloc[-1]
+                if pd.notna(raw_age) and float(raw_age) >= 0:
+                    age_h = float(raw_age)
+            preds = m.predict(feats.tail(1), age_h=age_h)
+            pred0 = preds[0] if preds else {}
+            rul_h = pred0.get("rul_median_h")
+            p10 = pred0.get("rul_p10_h")
+            p90 = pred0.get("rul_p90_h")
+            pf = pred0.get("p_fail_within_h") or {}
+            return {
+                "machine_id": dev,
+                "status": svc.AVAILABLE,
+                "rul_hours": round(float(rul_h), 2) if rul_h is not None else None,
+                "rul_p10_h": round(float(p10), 2) if p10 is not None else None,
+                "rul_p90_h": round(float(p90), 2) if p90 is not None else None,
+                "operating_age_h": round(age_h, 2),
+                "p_fail_within_h": {f"{k}h": round(float(v), 4) for k, v in pf.items()},
+                "backend": getattr(m, "backend", None),
+                "trained_at": getattr(m, "trained_at", None),
+                "note": pred0.get("note"),
+                "predictions": pred0 if pred0 else None,
+                "generated_at": svc.now_iso(),
+            }
         except Exception as e:
-            return {"machine_id": dev, "status": svc.AVAILABLE, "rul_hours": 450.0,
-                    "message": f"Using baseline RUL: {e}", "generated_at": svc.now_iso()}
+            return {"machine_id": dev, "status": svc.UNAVAILABLE, "rul_hours": None,
+                    "message": f"Failed to run RUL model: {e}", "generated_at": svc.now_iso()}

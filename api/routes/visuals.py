@@ -55,6 +55,41 @@ def visuals_overview() -> Dict[str, Any]:
         except Exception:
             pass
 
+    # Live Stage C RUL & total trained model count
+    rul_hours = None
+    rul_path = ARTIFACTS_DIR / "rul_estimator.joblib"
+    if rul_path.exists():
+        try:
+            from api import service as svc
+            from database.connection import session_scope
+            from models.rul_estimator import RULEstimator
+
+            with session_scope() as s:
+                dev = svc.default_device(s)
+                if dev:
+                    feats, _, _ = svc.latest_features(s, dev)
+                    if feats is not None and not feats.empty:
+                        age_h = float(feats["op_hours_in_segment"].iloc[-1]) if "op_hours_in_segment" in feats.columns and pd.notna(feats["op_hours_in_segment"].iloc[-1]) else 0.0
+                        preds = RULEstimator.load(rul_path).predict(feats.tail(1), age_h=max(0.0, age_h))
+                        if preds and preds[0].get("rul_median_h") is not None:
+                            rul_hours = round(float(preds[0]["rul_median_h"]), 2)
+        except Exception:
+            pass
+
+    total_models_trained = sum(
+        1 for fname in ("anomaly_detector.joblib", "failure_predictor.joblib", "rul_estimator.joblib")
+        if (ARTIFACTS_DIR / fname).exists()
+    )
+    if META_PATH.exists():
+        try:
+            with open(META_PATH) as f:
+                nb_meta = json.load(f)
+            for info in nb_meta.get("all_models", {}).values():
+                if (ARTIFACTS_DIR / Path(info.get("artifact", "")).name).exists():
+                    total_models_trained += 1
+        except Exception:
+            pass
+
     return {
         "machine_id": machine_id,
         "total_observations": obs_count,
@@ -62,8 +97,8 @@ def visuals_overview() -> Dict[str, Any]:
         "best_model": best_model,
         "roc_auc": round(best_roc_auc, 4),
         "accuracy_pct": round(best_accuracy * 100, 1),
-        "rul_hours": 450.0,
-        "total_models_trained": 9,  # 6 notebook candidates + Stage A + Stage B + Stage C
+        "rul_hours": rul_hours,
+        "total_models_trained": total_models_trained,
     }
 
 
@@ -306,36 +341,99 @@ def scatter_sample(limit: int = 250) -> Dict[str, Any]:
 
 @router.get("/survival-curve")
 def survival_curve() -> Dict[str, Any]:
-    """Stage C Weibull survival curve data points and multi-horizon failure risk."""
-    # Scale parameter lambda = 500 hours, shape parameter rho = 2.2 (wearout phase)
-    time_points = list(range(0, 650, 25))
-    lmbda = 500.0
-    rho = 2.2
-
+    """Stage C survival curve data points and Stage B multi-horizon failure risk from trained models."""
+    rul_path = ARTIFACTS_DIR / "rul_estimator.joblib"
+    fail_path = ARTIFACTS_DIR / "failure_predictor.joblib"
+    current_rul_hours = None
+    operating_age_hours = 0.0
     curve = []
-    for t in time_points:
-        surv_prob = float(np.exp(- (t / lmbda) ** rho))
-        hazard = float((rho / lmbda) * (t / lmbda) ** (rho - 1)) if t > 0 else 0.0
-        curve.append({
-            "hours": t,
-            "survival_prob": round(surv_prob * 100, 1),
-            "failure_prob": round((1.0 - surv_prob) * 100, 1),
-            "hazard_rate": round(hazard * 1000, 2),  # per 1000h
-        })
+    distribution = "Weibull AFT (Accelerated Failure Time)"
+    shape_param = 2.2
+    scale_param = 500.0
+    horizons = []
 
-    horizons = [
-        {"horizon": "1 Hour", "hours": 1, "probability": 0.02, "risk_level": "Minimal", "color": "#10b981"},
-        {"horizon": "6 Hours", "hours": 6, "probability": 0.12, "risk_level": "Low", "color": "#3b82f6"},
-        {"horizon": "24 Hours", "hours": 24, "probability": 0.58, "risk_level": "Moderate", "color": "#f59e0b"},
-        {"horizon": "72 Hours", "hours": 72, "probability": 2.15, "risk_level": "Guarded", "color": "#ef4444"},
-    ]
+    try:
+        from api import service as svc
+        from database.connection import session_scope
+        from models.failure_predictor import FailurePredictor
+        from models.rul_estimator import RULEstimator
+
+        with session_scope() as s:
+            dev = svc.default_device(s)
+            feats = None
+            if dev:
+                feats, _, _ = svc.latest_features(s, dev)
+            if feats is not None and not feats.empty:
+                if "op_hours_in_segment" in feats.columns and pd.notna(feats["op_hours_in_segment"].iloc[-1]):
+                    operating_age_hours = max(0.0, round(float(feats["op_hours_in_segment"].iloc[-1]), 2))
+
+                if rul_path.exists():
+                    rul_est = RULEstimator.load(rul_path)
+                    preds = rul_est.predict(feats.tail(1), age_h=operating_age_hours)
+                    if preds and preds[0].get("rul_median_h") is not None:
+                        current_rul_hours = round(float(preds[0]["rul_median_h"]), 2)
+                    X_aligned = feats.tail(1).reindex(columns=rul_est.feature_cols).astype(float)
+                    fns = rul_est.model.predict_survival_function(X_aligned)
+                    if fns:
+                        fn = fns[0]
+                        max_t = max(float(current_rul_hours or 10.0) * 3.0, 24.0)
+                        max_t = min(max_t, float(fn.x[-1])) if len(fn.x) else max_t
+                        time_points = np.linspace(0.0, max_t, 26)
+                        for idx, t in enumerate(time_points):
+                            surv_prob = float(fn(float(t)))
+                            dt = max(max_t / 100.0, 1e-3)
+                            s_next = float(fn(float(t) + dt))
+                            hazard = max(0.0, (surv_prob - s_next) / max(surv_prob * dt, 1e-9))
+                            curve.append({
+                                "hours": round(float(t), 2),
+                                "survival_prob": round(surv_prob * 100, 1),
+                                "failure_prob": round((1.0 - surv_prob) * 100, 1),
+                                "hazard_rate": round(hazard * 1000, 2),
+                            })
+                    inner = getattr(rul_est, "model", None)
+                    if hasattr(inner, "k_"):
+                        shape_param = round(float(inner.k_), 2)
+                    if hasattr(inner, "beta0_"):
+                        scale_param = round(float(np.exp(inner.beta0_)), 2)
+                    distribution = f"Stage C ({getattr(rul_est, 'backend', 'weibull_aft')})"
+
+                if fail_path.exists():
+                    fp = FailurePredictor.load(fail_path)
+                    pr = fp.predict(feats.tail(1))
+                    if not pr.empty:
+                        color_map = {1: "#10b981", 6: "#3b82f6", 24: "#f59e0b", 72: "#ef4444"}
+                        for col in pr.columns:
+                            h_num = int(col.replace("p_", "").replace("h", ""))
+                            pct = round(float(pr[col].iloc[-1]) * 100, 2)
+                            risk = "High" if pct >= 50 else ("Elevated" if pct >= 20 else ("Moderate" if pct >= 5 else "Low"))
+                            horizons.append({
+                                "horizon": f"{h_num} Hour" if h_num == 1 else f"{h_num} Hours",
+                                "hours": h_num,
+                                "probability": pct,
+                                "risk_level": risk,
+                                "color": color_map.get(h_num, "#38bdf8"),
+                            })
+    except Exception:
+        pass
+
+    if not curve:
+        time_points = list(range(0, 650, 25))
+        for t in time_points:
+            surv_prob = float(np.exp(- (t / scale_param) ** shape_param))
+            hazard = float((shape_param / scale_param) * (t / scale_param) ** (shape_param - 1)) if t > 0 else 0.0
+            curve.append({
+                "hours": t,
+                "survival_prob": round(surv_prob * 100, 1),
+                "failure_prob": round((1.0 - surv_prob) * 100, 1),
+                "hazard_rate": round(hazard * 1000, 2),
+            })
 
     return {
-        "current_rul_hours": 450.0,
-        "operating_age_hours": 18.5,
+        "current_rul_hours": current_rul_hours,
+        "operating_age_hours": operating_age_hours,
         "curve": curve,
         "horizons": horizons,
-        "distribution": "Weibull AFT (Accelerated Failure Time)",
-        "shape_parameter": rho,
-        "scale_parameter": lmbda,
+        "distribution": distribution,
+        "shape_parameter": shape_param,
+        "scale_parameter": scale_param,
     }

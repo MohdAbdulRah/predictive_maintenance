@@ -88,7 +88,7 @@ class AnomalyDetector:
             if m is None:
                 rec["reason"] = ("operating state not modelled: " + self.skipped_states.get(state, f"state '{state}'"))
                 out.append(rec); continue
-            x = row[m.cols].astype(float)
+            x = row.reindex(m.cols).astype(float)
             if x.isna().mean() > 0.2:
                 rec["reason"] = "too many missing features in window (warm-up or data gap)"
                 out.append(rec); continue

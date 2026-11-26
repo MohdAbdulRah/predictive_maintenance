@@ -15,6 +15,7 @@ function probColor(p: number): string {
 
 export default function FailureRiskPanel({ data, loading, error }: Props) {
     const probs = data?.probabilities ?? null
+    const hasProbs = probs !== null && Object.keys(probs).length > 0
 
     return (
         <div className="panel col-6">
@@ -38,13 +39,13 @@ export default function FailureRiskPanel({ data, loading, error }: Props) {
                 </div>
             )}
 
-            {data && !probs && (
+            {data && !hasProbs && (
                 <div className="state-message">
                     <span className="state-message-icon">🏗️</span>
                     <span className="state-message-title">
                         {data.status === 'not_trained' ? 'Model not trained' : 'Insufficient data'}
                     </span>
-                    <span className="state-message-sub">{data.message}</span>
+                    <span className="state-message-sub">{data.message ?? 'No failure probabilities returned.'}</span>
                     {data.status === 'not_trained' && (
                         <span className="state-message-sub" style={{ marginTop: 8 }}>
                             Requires verified <code style={{ color: 'var(--clr-accent)', fontFamily: 'var(--font-mono)' }}>FailureEvent</code> rows.<br />
@@ -54,11 +55,11 @@ export default function FailureRiskPanel({ data, loading, error }: Props) {
                 </div>
             )}
 
-            {data?.status === 'prediction_available' && probs && (
+            {data?.status === 'prediction_available' && hasProbs && probs && (
                 <>
                     <div className="prob-bar-wrap">
                         {Object.entries(probs).map(([key, val]) => {
-                            const horizon = key.replace('p', '').replace('h', '') + 'h'
+                            const horizon = key.replace(/^p_?/, '')
                             const pct = Math.round(val * 100)
                             return (
                                 <div className="prob-row" key={key}>

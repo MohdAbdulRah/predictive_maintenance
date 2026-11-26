@@ -57,6 +57,19 @@ function ArcGauge({ value, max, label }: { value: number | null; max: number; la
 }
 
 export default function RULPanel({ data, loading, error }: Props) {
+    const hasRul = data?.rul_hours !== null && data?.rul_hours !== undefined
+    const rulHours = hasRul ? data!.rul_hours! : null
+    const gaugeMax = rulHours !== null
+        ? (rulHours <= 10
+            ? Math.max(5, Math.ceil(Math.max(rulHours, data?.rul_p90_h ?? 0) * 1.15))
+            : rulHours <= 100
+                ? Math.max(100, Math.ceil(rulHours * 1.5))
+                : 2000)
+        : 2000
+    const formattedRul = rulHours !== null
+        ? (rulHours < 10 ? rulHours.toFixed(2) : rulHours.toFixed(0))
+        : null
+
     return (
         <div className="panel col-4">
             <div className="panel-header">
@@ -75,24 +88,36 @@ export default function RULPanel({ data, loading, error }: Props) {
                 </div>
             )}
 
-            {data && data.rul_hours === null && (
+            {data && !hasRul && (
                 <div className="state-message">
                     <span className="state-message-icon">🔬</span>
                     <span className="state-message-title">
                         {data.status === 'not_trained' ? 'RUL model not trained' : 'Unavailable'}
                     </span>
-                    <span className="state-message-sub">{data.message}</span>
+                    <span className="state-message-sub">{data.message ?? data.note}</span>
                 </div>
             )}
 
-            {data?.rul_hours !== null && data?.rul_hours !== undefined && (
+            {hasRul && rulHours !== null && (
                 <div className="gauge-wrap">
-                    <ArcGauge value={data.rul_hours} max={2000} label="h remaining" />
+                    <ArcGauge value={rulHours} max={gaugeMax} label="h remaining" />
                     <div>
                         <div className="metric-value" style={{ textAlign: 'center' }}>
-                            {data.rul_hours.toFixed(0)}<span style={{ fontSize: '1.2rem', fontWeight: 400 }}> h</span>
+                            {formattedRul}<span style={{ fontSize: '1.2rem', fontWeight: 400 }}> h</span>
                         </div>
-                        <div className="metric-label" style={{ textAlign: 'center' }}>Estimated remaining operating hours</div>
+                        <div className="metric-label" style={{ textAlign: 'center' }}>
+                            Estimated remaining operating hours
+                        </div>
+                        {(data?.rul_p10_h != null || data?.rul_p90_h != null || data?.operating_age_h != null) && (
+                            <div style={{ marginTop: 8, fontSize: '0.72rem', color: 'var(--clr-text-label)', textAlign: 'center', fontFamily: 'var(--font-mono)' }}>
+                                {data.rul_p10_h != null && data.rul_p90_h != null && (
+                                    <div>P10–P90: {data.rul_p10_h}h – {data.rul_p90_h}h</div>
+                                )}
+                                {data.operating_age_h != null && (
+                                    <div>Operating age: {data.operating_age_h}h{data.backend ? ` · ${data.backend}` : ''}</div>
+                                )}
+                            </div>
+                        )}
                     </div>
                 </div>
             )}

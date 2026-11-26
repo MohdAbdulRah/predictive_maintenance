@@ -142,6 +142,35 @@ async def predict_csv(file: UploadFile = File(...)):
         row["predicted_label"] = "⚠️ FAILURE" if predictions[i] == 1 else "✅ OK"
         rows.append(row)
 
+    # Compare predictions across all 6 trained notebook models
+    model_comparison = []
+    if META_PATH.exists():
+        try:
+            with open(META_PATH) as f:
+                meta = json.load(f)
+            best_name = meta.get("best_model_name")
+            for name, info in meta.get("all_models", {}).items():
+                art_path = ARTIFACTS_DIR / Path(info.get("artifact", "")).name
+                if not art_path.exists():
+                    continue
+                m_pipe = joblib.load(art_path)
+                th = float(info.get("threshold", 0.5))
+                if hasattr(m_pipe, "predict_proba"):
+                    m_proba = m_pipe.predict_proba(X)[:, 1]
+                    m_preds = (m_proba >= th).astype(int)
+                else:
+                    m_preds = m_pipe.predict(X)
+                m_fails = int(np.sum(m_preds))
+                model_comparison.append({
+                    "name": name,
+                    "is_best": name == best_name,
+                    "threshold": th,
+                    "predicted_failures": m_fails,
+                    "failure_rate": round(float(m_fails / n_rows), 4) if n_rows > 0 else 0.0,
+                })
+        except Exception:
+            pass
+
     # Summary stats
     n_failures = int(sum(predictions))
     return {
@@ -150,6 +179,7 @@ async def predict_csv(file: UploadFile = File(...)):
         "total_rows": int(n_rows),
         "predicted_failures": n_failures,
         "failure_rate": round(float(n_failures / n_rows), 4) if n_rows > 0 else 0.0,
+        "model_comparison": model_comparison,
         "results": rows,
     }
 

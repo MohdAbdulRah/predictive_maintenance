@@ -7,11 +7,18 @@ interface Props {
     error: boolean
 }
 
-const urgencyOrder: Record<string, number> = { high: 0, medium: 1, low: 2 }
+const urgencyOrder: Record<string, number> = { high: 0, moderate: 1, medium: 1, 'low-moderate': 2, low: 3 }
+
+function mapUrgencyLevel(rec: { urgency?: string; recommended_urgency?: string; risk_level?: string }): 'high' | 'medium' | 'low' {
+    const raw = (rec.risk_level || rec.urgency || rec.recommended_urgency || '').toLowerCase()
+    if (raw.includes('high') || raw.includes('prompt')) return 'high'
+    if (raw.includes('moderate') || raw.includes('medium') || raw.includes('planned')) return 'medium'
+    return 'low'
+}
 
 export default function RecommendationsPanel({ data, loading, error }: Props) {
     const recs = (data?.recommendations ?? []).slice().sort(
-        (a, b) => (urgencyOrder[a.urgency] ?? 3) - (urgencyOrder[b.urgency] ?? 3)
+        (a, b) => (urgencyOrder[a.risk_level ?? a.urgency ?? ''] ?? 4) - (urgencyOrder[b.risk_level ?? b.urgency ?? ''] ?? 4)
     )
 
     return (
@@ -50,8 +57,11 @@ export default function RecommendationsPanel({ data, loading, error }: Props) {
 
             {recs.length > 0 && (
                 <div className="rec-list">
-                    {recs.map((rec, i) => (
-                        <div className={`rec-card urgency-${rec.urgency}`} key={i}>
+                    {recs.map((rec, i) => {
+                        const urgLevel = mapUrgencyLevel(rec)
+                        const urgLabel = rec.urgency ?? rec.recommended_urgency ?? rec.risk_level
+                        return (
+                        <div className={`rec-card urgency-${urgLevel}`} key={i}>
                             <div className="rec-card-header">
                                 <div>
                                     <div className="rec-card-title">{rec.detected_issue}</div>
@@ -59,8 +69,8 @@ export default function RecommendationsPanel({ data, loading, error }: Props) {
                                         Signal type: {rec.signal_type} · Risk: {rec.risk_level}
                                     </div>
                                 </div>
-                                <span className={`badge badge-${rec.urgency === 'high' ? 'danger' : rec.urgency === 'medium' ? 'warning' : 'success'}`}>
-                                    {rec.urgency}
+                                <span className={`badge badge-${urgLevel === 'high' ? 'danger' : urgLevel === 'medium' ? 'warning' : 'success'}`}>
+                                    {urgLabel}
                                 </span>
                             </div>
                             <div className="rec-inspect">
@@ -75,7 +85,8 @@ export default function RecommendationsPanel({ data, loading, error }: Props) {
                                 Confidence: {rec.confidence} · {rec.limitations}
                             </div>
                         </div>
-                    ))}
+                        )
+                    })}
                 </div>
             )}
         </div>

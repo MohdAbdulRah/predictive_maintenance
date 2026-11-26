@@ -44,7 +44,7 @@ export interface AnomalyResult {
     anomaly_score: number | null
     status: string
     reason: string | null
-    top_features: { feature: string; z: number }[]
+    top_features: { feature: string; z?: number; robust_z?: number; value?: number; training_median?: number }[]
 }
 
 export interface AnomalyResponse {
@@ -70,13 +70,21 @@ export interface RULResponse {
     machine_id: string | null
     status: ApiStatus
     rul_hours: number | null
+    rul_p10_h?: number | null
+    rul_p90_h?: number | null
+    operating_age_h?: number | null
+    p_fail_within_h?: Record<string, number>
+    backend?: string | null
+    trained_at?: string | null
+    note?: string | null
     message?: string
     generated_at: string
 }
 
 export interface Recommendation {
     signal_type: string
-    urgency: string
+    urgency?: string
+    recommended_urgency?: string
     risk_level: string
     detected_issue: string
     suggested_inspection: string[]
@@ -98,10 +106,27 @@ export interface StageStatus {
     artifact_present: boolean
     trained_at: string | null
     detail?: Record<string, unknown> | null
+    registry?: {
+        status?: string
+        trained_at?: string | null
+        artifact_path?: string | null
+        detail?: Record<string, unknown> | null
+    } | null
+}
+
+export interface AI4IModelStatus {
+    name: string
+    artifact: string
+    artifact_present: boolean
+    is_best: boolean
+    roc_auc: number
+    accuracy: number
+    threshold: number | null
 }
 
 export interface ModelStatusResponse {
     stages: Record<string, StageStatus>
+    ai4i_models?: AI4IModelStatus[]
     generated_at: string
 }
 
@@ -114,7 +139,7 @@ export interface VisualsOverview {
     best_model: string
     roc_auc: number
     accuracy_pct: number
-    rul_hours: number
+    rul_hours: number | null
     total_models_trained: number
 }
 
@@ -233,7 +258,7 @@ export interface HorizonItem {
 }
 
 export interface SurvivalCurveResponse {
-    current_rul_hours: number
+    current_rul_hours: number | null
     operating_age_hours: number
     curve: SurvivalPoint[]
     horizons: HorizonItem[]

@@ -133,9 +133,9 @@ export default function VisualsPage() {
                     <div className="kpi-content">
                         <span className="kpi-label">Estimated Remaining Life</span>
                         <span className="kpi-value" style={{ color: 'var(--clr-success)' }}>
-                            {overview?.rul_hours ?? 450} hrs
+                            {overview?.rul_hours != null ? `${overview.rul_hours} hrs` : '—'}
                         </span>
-                        <span className="kpi-sub">Weibull Survival Model</span>
+                        <span className="kpi-sub">Stage C Survival Model</span>
                     </div>
                 </div>
 
@@ -668,9 +668,11 @@ export default function VisualsPage() {
                     <div className="visual-card col-8">
                         <div className="card-header">
                             <div className="card-title">
-                                <span>⏳</span> Stage C: Weibull Survival Probability Curve S(t)
+                                <span>⏳</span> Stage C: Survival Probability Curve S(t)
                             </div>
-                            <span className="card-pill success">Weibull AFT Model (λ=500h, ρ=2.2)</span>
+                            <span className="card-pill success">
+                                {survival?.distribution ?? 'Weibull AFT Model'} (k={survival?.shape_parameter ?? '—'})
+                            </span>
                         </div>
                         <p className="card-desc">
                             Estimated probability that a machine component survives beyond operating age <em>t</em>. The inflection point marks accelerated wearout degradation.
@@ -762,8 +764,12 @@ export default function VisualsPage() {
 
                         <div className="rul-highlight-box">
                             <span className="rul-box-label">Current Stage C Estimate:</span>
-                            <span className="rul-box-value">450.0 Operating Hours</span>
-                            <span className="rul-box-sub">Monitored active spindle runtime</span>
+                            <span className="rul-box-value">
+                                {survival?.current_rul_hours != null ? `${survival.current_rul_hours} Operating Hours` : 'Unavailable'}
+                            </span>
+                            <span className="rul-box-sub">
+                                Operating age: {survival?.operating_age_hours ?? 0}h (active runtime)
+                            </span>
                         </div>
                     </div>
                 </div>

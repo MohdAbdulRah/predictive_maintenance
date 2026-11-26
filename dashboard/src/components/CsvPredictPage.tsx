@@ -1,6 +1,6 @@
 /* CSV Prediction Page - Upload CSV, get AI4I machine failure predictions */
 
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 const API = (import.meta as any).env?.VITE_API ?? ''
 
@@ -29,12 +29,21 @@ interface PredictionRow {
     [key: string]: unknown
 }
 
+interface ModelComparison {
+    name: string
+    is_best: boolean
+    threshold: number
+    predicted_failures: number
+    failure_rate: number
+}
+
 interface PredictionResult {
     model_used: string
     threshold: number
     total_rows: number
     predicted_failures: number
     failure_rate: number
+    model_comparison?: ModelComparison[]
     results: PredictionRow[]
 }
 
@@ -62,6 +71,10 @@ export default function CsvPredictPage() {
             setLoadingStatus(false)
         }
     }, [])
+
+    useEffect(() => {
+        checkStatus()
+    }, [checkStatus])
 
     const uploadFile = useCallback(async (file: File) => {
         setUploading(true)
@@ -226,6 +239,19 @@ export default function CsvPredictPage() {
                             <div className="summary-label">threshold: {result.threshold}</div>
                         </div>
                     </div>
+
+                    {result.model_comparison && result.model_comparison.length > 0 && (
+                        <div className="model-status-box trained" style={{ marginBottom: 16 }}>
+                            <div style={{ fontWeight: 600, marginBottom: 8 }}>All 6 Models Comparison on Uploaded CSV</div>
+                            <div className="metrics-row">
+                                {result.model_comparison.map(m => (
+                                    <span key={m.name} className="metric-chip">
+                                        {m.name}{m.is_best ? ' ⭐' : ''}: <strong>{m.predicted_failures}/{result.total_rows}</strong> ({(m.failure_rate * 100).toFixed(1)}%)
+                                    </span>
+                                ))}
+                            </div>
+                        </div>
+                    )}
 
                     <div className="results-table-wrap">
                         <table className="results-table">
